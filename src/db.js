@@ -24,6 +24,19 @@ export async function createPool() {
   }
   const pg = (await import('pg')).default;
   const pool = new pg.Pool({ connectionString: url, ssl: { rejectUnauthorized: false }, max: 5 });
-  await pool.query(SCHEMA);
+  pool.on('error', (e) => console.error('DB 연결 오류:', e.message));
+  // DB가 잠시 멈춰 있어도(예: Supabase 무료 프로젝트 일시정지) 서버는 띄운다.
+  // 비행 화면·날씨·멀티는 동작하고, 기록 API만 오류를 돌려준다. 표 준비는 1분마다 다시 시도한다.
+  const ensureSchema = async () => {
+    try {
+      await pool.query(SCHEMA);
+      return true;
+    } catch (e) {
+      console.error('DB 준비 실패, 1분 뒤 다시 시도합니다:', e.message);
+      setTimeout(ensureSchema, 60_000).unref();
+      return false;
+    }
+  };
+  await ensureSchema();
   return { pool, mode: 'postgres' };
 }
